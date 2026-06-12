@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Gaurav Thakur — DevOps Mission Control</title>
+<meta name="description" content="DevOps Engineer portfolio styled as a live operations mission control room." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;800&display=swap" rel="stylesheet" />
+<style>
+:root {
+  --bg: #0a0e14;
+  --bg-panel: #0f1520;
+  --bg-panel-2: #131b29;
+  --border: #1e2a3d;
+  --green: #3dd68c;
+  --cyan: #4cc9f0;
+  --amber: #f5a623;
+  --red: #ff5c57;
+  --purple: #b387fa;
+  --text: #c9d4e3;
+  --text-dim: #5d7290;
+  --mono: 'JetBrains Mono', monospace;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--mono);
+  overflow-x: hidden;
+}
+::selection { background: var(--green); color: var(--bg); }
+a { color: var(--cyan); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* ---------- scanline + grid backdrop ---------- */
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background-image:
+    linear-gradient(rgba(76,201,240,0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(76,201,240,0.03) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ---------- boot overlay ---------- */
+#boot {
+  position: fixed; inset: 0;
+  background: var(--bg);
+  z-index: 1000;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  transition: opacity 0.8s ease;
+  padding: 24px;
+}
+#boot.done { opacity: 0; pointer-events: none; }
+.boot-title {
+  color: var(--text-dim); font-size: 12px; letter-spacing: 4px;
+  margin-bottom: 28px; text-transform: uppercase;
+}
+.pipeline { display: flex; align-items: center; gap: 0; margin-bottom: 32px; flex-wrap: wrap; justify-content: center; }
+.stage {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 0 8px; min-width: 96px;
+}
+.stage .bubble {
+  width: 44px; height: 44px; border-radius: 50%;
+  border: 2px solid var(--border);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 18px; color: var(--text-dim);
+  background: var(--bg-panel);
+  transition: all 0.3s;
+}
+.stage .label { font-size: 10px; color: var(--text-dim); letter-spacing: 1px; text-transform: uppercase; }
+.stage.running .bubble { border-color: var(--amber); color: var(--amber); animation: pulse 1s infinite; }
+.stage.passed .bubble { border-color: var(--green); color: var(--green); }
+.stage.passed .label { color: var(--green); }
+.pipe-link { width: 36px; height: 2px; background: var(--border); margin-bottom: 22px; transition: background 0.3s; }
+.pipe-link.lit { background: var(--green); }
+@keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(245,166,35,0.4); } 50% { box-shadow: 0 0 0 8px rgba(245,166,35,0); } }
+#boot-log {
+  width: min(560px, 90vw); height: 150px; overflow: hidden;
+  font-size: 11px; line-height: 1.7; color: var(--text-dim);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 12px 16px; background: var(--bg-panel);
+}
+#boot-log .ok { color: var(--green); }
+#boot-skip {
+  margin-top: 20px; background: none; border: 1px solid var(--border);
+  color: var(--text-dim); font-family: var(--mono); font-size: 11px;
+  padding: 6px 16px; border-radius: 4px; cursor: pointer;
+}
+#boot-skip:hover { border-color: var(--cyan); color: var(--cyan); }
+
+/* ---------- status bar ---------- */
+#statusbar {
+  position: sticky; top: 0; z-index: 100;
+  display: flex; align-items: center; gap: 18px;
+  padding: 10px 22px;
+  background: rgba(10,14,20,0.92);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  flex-wrap: wrap;
+}
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); animation: breathe 2.4s infinite; }
+@keyframes breathe { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
+#status-text { color: var(--green); letter-spacing: 1px; font-weight: 600; }
+body.chaos .dot { background: var(--red); box-shadow: 0 0 10px var(--red); animation: breathe 0.5s infinite; }
+body.chaos #status-text { color: var(--red); }
+.sb-item { color: var(--text-dim); }
+.sb-item b { color: var(--text); font-weight: 600; }
+.sb-spacer { flex: 1; }
+#term-toggle {
+  background: var(--bg-panel-2); border: 1px solid var(--border);
+  color: var(--cyan); font-family: var(--mono); font-size: 11px;
+  padding: 5px 14px; border-radius: 4px; cursor: pointer;
+}
+#term-toggle:hover { border-color: var(--cyan); }
+
+/* ---------- layout ---------- */
+main { position: relative; z-index: 1; max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+section { padding: 72px 0 24px; }
+.sec-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 26px; }
+.sec-head h2 { font-size: 15px; letter-spacing: 2px; text-transform: uppercase; color: var(--text); }
+.sec-head .path { font-size: 11px; color: var(--text-dim); }
+.sec-head::after { content: ''; flex: 1; height: 1px; background: var(--border); align-self: center; }
+
+/* ---------- hero ---------- */
+#hero { padding: 96px 0 40px; }
+.hero-tag { color: var(--green); font-size: 12px; letter-spacing: 3px; margin-bottom: 14px; }
+#hero h1 { font-size: clamp(34px, 6vw, 60px); font-weight: 800; color: #eaf2ff; line-height: 1.05; }
+#hero h1 .accent { color: var(--green); }
+.hero-sub { margin-top: 16px; font-size: 14px; color: var(--text-dim); min-height: 22px; }
+.hero-sub .cursor { display: inline-block; width: 8px; height: 15px; background: var(--green); vertical-align: middle; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.hero-stats { display: flex; gap: 28px; margin-top: 36px; flex-wrap: wrap; }
+.hstat { border-left: 2px solid var(--border); padding-left: 14px; }
+.hstat .v { font-size: 22px; font-weight: 800; color: var(--cyan); }
+.hstat .k { font-size: 10px; color: var(--text-dim); letter-spacing: 1px; text-transform: uppercase; margin-top: 2px; }
+
+/* ---------- service health (skills) ---------- */
+.svc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.svc {
+  background: var(--bg-panel); border: 1px solid var(--border);
+  border-radius: 8px; padding: 14px 16px;
+  transition: transform 0.15s, border-color 0.15s;
+}
+.svc:hover { transform: translateY(-3px); border-color: var(--green); }
+.svc-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.svc-name { font-size: 13px; font-weight: 600; color: #eaf2ff; }
+.svc-status { font-size: 9px; letter-spacing: 1px; color: var(--green); border: 1px solid rgba(61,214,140,0.35); padding: 2px 7px; border-radius: 10px; }
+.svc-meta { font-size: 10px; color: var(--text-dim); margin-bottom: 8px; }
+.svc canvas { width: 100%; height: 34px; display: block; }
+.svc-slo { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-dim); margin-top: 7px; }
+.svc-slo b { color: var(--green); font-weight: 600; }
+
+/* ---------- deployments (projects) ---------- */
+.dep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; }
+.dep {
+  background: var(--bg-panel); border: 1px solid var(--border);
+  border-radius: 8px; padding: 18px;
+  position: relative; overflow: hidden;
+  transition: border-color 0.15s;
+}
+.dep:hover { border-color: var(--cyan); }
+.dep::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  background: linear-gradient(90deg, var(--green), var(--cyan));
+}
+.dep-name { font-size: 14px; font-weight: 600; color: #eaf2ff; margin-bottom: 6px; }
+.dep-ns { font-size: 10px; color: var(--text-dim); margin-bottom: 10px; }
+.dep-desc { font-size: 12px; line-height: 1.65; color: var(--text); margin-bottom: 12px; }
+.dep-impact { font-size: 11px; color: var(--green); margin-bottom: 12px; }
+.dep-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag {
+  font-size: 10px; color: var(--purple);
+  border: 1px solid rgba(179,135,250,0.3);
+  padding: 2px 8px; border-radius: 3px;
+}
+.dep-replicas { display: flex; gap: 4px; margin-top: 12px; }
+.pod { width: 10px; height: 10px; border-radius: 2px; background: var(--green); opacity: 0.85; animation: podflicker 3s infinite; }
+.pod:nth-child(2) { animation-delay: 0.6s; }
+.pod:nth-child(3) { animation-delay: 1.2s; }
+.pod:nth-child(4) { animation-delay: 1.8s; }
+@keyframes podflicker { 0%,100% { opacity: 0.85; } 50% { opacity: 0.4; } }
+
+/* ---------- changelog (career) ---------- */
+.release { display: flex; gap: 20px; padding: 0 0 34px 0; position: relative; }
+.release::before {
+  content: ''; position: absolute; left: 7px; top: 24px; bottom: 0;
+  width: 2px; background: var(--border);
+}
+.release:last-child::before { display: none; }
+.rel-dot {
+  width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0;
+  border: 3px solid var(--green); background: var(--bg); margin-top: 4px;
+  z-index: 1;
+}
+.rel-body { flex: 1; }
+.rel-ver { font-size: 14px; font-weight: 800; color: var(--green); }
+.rel-ver .date { font-size: 11px; color: var(--text-dim); font-weight: 400; margin-left: 10px; }
+.rel-title { font-size: 13px; color: #eaf2ff; margin: 4px 0 8px; font-weight: 600; }
+.rel-notes { font-size: 12px; color: var(--text); line-height: 1.7; padding-left: 16px; }
+.rel-notes li::marker { color: var(--text-dim); }
+.badge-breaking { font-size: 9px; background: rgba(255,92,87,0.15); color: var(--red); padding: 2px 7px; border-radius: 3px; margin-left: 8px; letter-spacing: 1px; }
+.badge-feat { font-size: 9px; background: rgba(61,214,140,0.12); color: var(--green); padding: 2px 7px; border-radius: 3px; margin-left: 8px; letter-spacing: 1px; }
+
+/* ---------- on-call / contact ---------- */
+#oncall .card {
+  background: var(--bg-panel); border: 1px solid var(--border);
+  border-radius: 8px; padding: 28px; text-align: center;
+}
+#oncall p { font-size: 13px; color: var(--text-dim); margin-bottom: 22px; line-height: 1.7; }
+.sev-row { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+.sev {
+  font-family: var(--mono); font-size: 12px; cursor: pointer;
+  padding: 12px 22px; border-radius: 6px; border: 1px solid;
+  background: transparent; transition: all 0.15s;
+}
+.sev small { display: block; font-size: 10px; opacity: 0.7; margin-top: 3px; }
+.sev1 { color: var(--red); border-color: rgba(255,92,87,0.4); }
+.sev1:hover { background: rgba(255,92,87,0.1); }
+.sev3 { color: var(--amber); border-color: rgba(245,166,35,0.4); }
+.sev3:hover { background: rgba(245,166,35,0.1); }
+.sev5 { color: var(--green); border-color: rgba(61,214,140,0.4); }
+.sev5:hover { background: rgba(61,214,140,0.1); }
+.oncall-links { margin-top: 24px; font-size: 12px; display: flex; gap: 22px; justify-content: center; flex-wrap: wrap; }
+
+footer {
+  text-align: center; font-size: 11px; color: var(--text-dim);
+  padding: 40px 0 110px; position: relative; z-index: 1;
+}
+footer .hint { color: var(--text-dim); opacity: 0.7; margin-top: 6px; }
+footer kbd {
+  border: 1px solid var(--border); border-radius: 3px;
+  padding: 1px 6px; font-size: 10px; background: var(--bg-panel);
+}
+
+/* ---------- terminal ---------- */
+#terminal {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 200;
+  background: rgba(8,11,17,0.97);
+  border-top: 1px solid var(--border);
+  height: 320px; max-height: 60vh;
+  transform: translateY(100%);
+  transition: transform 0.25s ease;
+  display: flex; flex-direction: column;
+}
+#terminal.open { transform: translateY(0); }
+.term-bar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 14px; border-bottom: 1px solid var(--border);
+  font-size: 11px; color: var(--text-dim);
+}
+.tlight { width: 10px; height: 10px; border-radius: 50%; }
+#term-out { flex: 1; overflow-y: auto; padding: 12px 16px; font-size: 12px; line-height: 1.75; }
+#term-out .line { white-space: pre-wrap; word-break: break-word; }
+#term-out .c-green { color: var(--green); }
+#term-out .c-cyan { color: var(--cyan); }
+#term-out .c-amber { color: var(--amber); }
+#term-out .c-red { color: var(--red); }
+#term-out .c-dim { color: var(--text-dim); }
+.term-input-row { display: flex; align-items: center; padding: 8px 16px; border-top: 1px solid var(--border); gap: 8px; }
+.prompt-sym { color: var(--green); font-size: 12px; white-space: nowrap; }
+#term-in {
+  flex: 1; background: none; border: none; outline: none;
+  color: var(--text); font-family: var(--mono); font-size: 12px;
+}
+
+/* ---------- chaos mode ---------- */
+body.chaos main { animation: shake 0.4s infinite; }
+@keyframes shake {
+  0%,100% { transform: translate(0,0); }
+  25% { transform: translate(-2px,1px); }
+  50% { transform: translate(2px,-1px); }
+  75% { transform: translate(-1px,-2px); }
+}
+body.chaos .svc, body.chaos .dep { border-color: var(--red); }
+body.chaos #hero h1 { animation: glitch 0.3s infinite; }
+@keyframes glitch {
+  0%,100% { text-shadow: none; }
+  33% { text-shadow: 3px 0 var(--red), -3px 0 var(--cyan); }
+  66% { text-shadow: -3px 0 var(--red), 3px 0 var(--cyan); }
+}
+#chaos-banner {
+  display: none; position: fixed; top: 46px; left: 0; right: 0; z-index: 150;
+  background: rgba(255,92,87,0.12); border-bottom: 1px solid var(--red);
+  color: var(--red); text-align: center; font-size: 11px; letter-spacing: 2px;
+  padding: 7px;
+}
+body.chaos #chaos-banner { display: block; }
+
+@media (max-width: 640px) {
+  #statusbar { gap: 10px; font-size: 10px; }
+  .sb-item.hide-m { display: none; }
+  section { padding: 52px 0 16px; }
+}
+</style>
+</head>
+<body>
+
+<!-- ============ BOOT / PIPELINE OVERLAY ============ -->
+<div id="boot">
+  <div class="boot-title">deploying visitor session · pipeline #4221</div>
+  <div class="pipeline">
+    <div class="stage" data-stage="0"><div class="bubble">⎈</div><div class="label">checkout</div></div>
+    <div class="pipe-link"></div>
+    <div class="stage" data-stage="1"><div class="bubble">⚙</div><div class="label">build</div></div>
+    <div class="pipe-link"></div>
+    <div class="stage" data-stage="2"><div class="bubble">✓</div><div class="label">test</div></div>
+    <div class="pipe-link"></div>
+    <div class="stage" data-stage="3"><div class="bubble">▲</div><div class="label">deploy</div></div>
+  </div>
+  <div id="boot-log"></div>
+  <button id="boot-skip">skip pipeline ⏭</button>
+</div>
+
+<!-- ============ STATUS BAR ============ -->
+<header id="statusbar">
+  <div class="dot"></div>
+  <span id="status-text">ALL SYSTEMS OPERATIONAL</span>
+  <span class="sb-item hide-m">uptime <b id="uptime">—</b></span>
+  <span class="sb-item hide-m">incidents resolved <b id="incident-count">247</b></span>
+  <span class="sb-item">env <b>production</b></span>
+  <span class="sb-spacer"></span>
+  <button id="term-toggle">~ open terminal</button>
+</header>
+
+<div id="chaos-banner">⚠ SEV-1 · CHAOS EXPERIMENT IN PROGRESS · AUTO-REMEDIATION ENGAGED ⚠</div>
+
+<main>
+  <!-- ============ HERO ============ -->
+  <section id="hero">
+    <div class="hero-tag">$ whoami</div>
+    <h1>Gaurav Thakur<br /><span class="accent">DevOps &amp; Cloud Engineer</span></h1>
+    <div class="hero-sub"><span id="typed"></span><span class="cursor"></span></div>
+    <div class="hero-stats">
+      <div class="hstat"><div class="v">27%</div><div class="k">AWS bill cut · $15k→$11k/mo</div></div>
+      <div class="hstat"><div class="v">99.9%</div><div class="k">uptime delivered</div></div>
+      <div class="hstat"><div class="v">90%</div><div class="k">less manual provisioning</div></div>
+      <div class="hstat"><div class="v">+40%</div><div class="k">deployment speed</div></div>
+    </div>
+  </section>
+
+  <!-- ============ SERVICE HEALTH (SKILLS) ============ -->
+  <section id="services">
+    <div class="sec-head"><h2>Service Health</h2><span class="path">// skills as running services</span></div>
+    <div class="svc-grid" id="svc-grid"></div>
+  </section>
+
+  <!-- ============ ACTIVE DEPLOYMENTS (PROJECTS) ============ -->
+  <section id="deployments">
+    <div class="sec-head"><h2>Active Deployments</h2><span class="path">// kubectl get projects -A</span></div>
+    <div class="dep-grid" id="dep-grid"></div>
+  </section>
+
+  <!-- ============ RELEASE CHANGELOG (CAREER) ============ -->
+  <section id="changelog">
+    <div class="sec-head"><h2>Release History</h2><span class="path">// git log --career --oneline</span></div>
+    <div id="rel-list"></div>
+  </section>
+
+  <!-- ============ ON-CALL (CONTACT) ============ -->
+  <section id="oncall">
+    <div class="sec-head"><h2>Page the Engineer</h2><span class="path">// on-call 24/7 for good opportunities</span></div>
+    <div class="card">
+      <p>Pick a severity. SEV-1 pages me immediately.<br />Response SLA: faster than your CI pipeline.</p>
+      <div class="sev-row">
+        <button class="sev sev1" data-sub="[SEV-1] We want to hire you">🔥 SEV-1<small>job opportunity</small></button>
+        <button class="sev sev3" data-sub="[SEV-3] Let's collaborate">⚡ SEV-3<small>collaboration</small></button>
+        <button class="sev sev5" data-sub="[SEV-5] Just saying hi">💬 SEV-5<small>say hello</small></button>
+      </div>
+      <div class="oncall-links">
+        <a href="https://github.com/gaurav0497" target="_blank" rel="noopener">github</a>
+        <a href="https://linkedin.com/in/gaurav-thakur-0ab861154" target="_blank" rel="noopener">linkedin</a>
+        <a href="mailto:thakurgurav497@gmail.com">email</a>
+        <a href="Gaurav_Thakur_ATS_Resume.pdf" target="_blank" rel="noopener" id="resume-link">resume.pdf</a>
+        <span style="color:var(--text-dim)">📍 New Delhi, India</span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div>© 2026 Gaurav Thakur · This page has zero downtime. Probably.</div>
+  <div class="hint">psst — open the terminal and try <kbd>sudo hire-me</kbd> or <kbd>chaos run</kbd></div>
+</footer>
+
+<!-- ============ TERMINAL ============ -->
+<div id="terminal">
+  <div class="term-bar">
+    <div class="tlight" style="background:#ff5c57"></div>
+    <div class="tlight" style="background:#f5a623"></div>
+    <div class="tlight" style="background:#3dd68c"></div>
+    <span style="margin-left:8px">gaurav@mission-control: ~/portfolio</span>
+    <span style="flex:1"></span>
+    <span style="cursor:pointer" id="term-close">✕</span>
+  </div>
+  <div id="term-out"></div>
+  <div class="term-input-row">
+    <span class="prompt-sym">gaurav@ops:~$</span>
+    <input id="term-in" autocomplete="off" spellcheck="false" placeholder="type 'help'" />
+  </div>
+</div>
+
+<script>
+/* =================================================================
+   DATA — edit these to customize the portfolio
+   ================================================================= */
+const SKILLS = [
+  { name: 'aws',         ver: 'ECS·EKS·EC2·S3·IAM·Lambda', years: 4, slo: 99.95, desc: 'Production infrastructure on AWS — compute, networking, IAM, storage. Cut monthly bill from $15k to $11k.' },
+  { name: 'kubernetes',  ver: 'EKS + Karpenter + KEDA', years: 3, slo: 99.90, desc: 'Zero-downtime cluster upgrades, Karpenter autoscaling, KEDA event-driven scaling, multi-service EKS platforms' },
+  { name: 'terraform',   ver: 'IaC everything', years: 3, slo: 99.92, desc: 'Full ECS stacks (VPC, ALB, task defs, autoscaling, domains) provisioned by changing one tfvars file' },
+  { name: 'gitops-fluxcd', ver: 'FluxCD + Helm', years: 3, slo: 99.90, desc: 'GitOps-driven deployments and cluster upgrades, RabbitMQ cluster managed via Flux on EKS' },
+  { name: 'ci-cd',       ver: 'GitHub Actions', years: 4, slo: 99.88, desc: 'Web, Android (Play Store) and iOS (App Store) pipelines — deploy speed improved 40%' },
+  { name: 'docker-nginx', ver: 'containers + edge', years: 4, slo: 99.93, desc: 'Containerization, reverse proxying, ingress — migrated EKS ingress to AWS ALB' },
+  { name: 'observability', ver: 'Prometheus + Grafana', years: 3, slo: 99.90, desc: 'Prometheus, Grafana, CloudWatch dashboards and alerting — 99.9% uptime achieved' },
+  { name: 'node-python', ver: 'Node.js · Express · Python', years: 4, slo: 99.85, desc: 'Backend APIs for AI-driven apps, WhatsApp API automations, third-party integrations (GA, MS Clarity)' },
+  { name: 'databases',   ver: 'MySQL · Postgres · Mongo', years: 4, slo: 99.87, desc: 'Relational + document stores, complex SQL business logic, RabbitMQ messaging' },
+];
+
+const PROJECTS = [
+  {
+    name: 'karpenter-migration', ns: 'namespace: eks-platform · replicas: 4/4',
+    desc: 'Led migration from Cluster Autoscaler to Karpenter on EKS. Smarter pod scheduling, bin-packing, and right-sized nodes killed idle compute.',
+    impact: '▲ AWS bill $15k → $11k/month · 27% cost cut',
+    tags: ['EKS', 'Karpenter', 'KEDA', 'Terraform'],
+  },
+  {
+    name: 'ecs-stack-in-a-box', ns: 'namespace: infra · replicas: 4/4',
+    desc: 'Entire ECS environment — VPC, ALB, task definitions, autoscaling, domain config — provisioned from one Terraform vars file. Swap AWS credentials, deploy everything.',
+    impact: '▲ manual provisioning reduced 90% · env spin-up in minutes',
+    tags: ['Terraform', 'ECS', 'ALB', 'Route53'],
+  },
+  {
+    name: 'zero-downtime-upgrades', ns: 'namespace: gitops · replicas: 4/4',
+    desc: 'Kubernetes cluster upgrades to latest stable with zero downtime, driven by FluxCD + Helm. Also runs a RabbitMQ cluster declaratively via Flux.',
+    impact: '▲ 0 minutes downtime across upgrades · GitOps as source of truth',
+    tags: ['FluxCD', 'Helm', 'EKS', 'RabbitMQ'],
+  },
+  {
+    name: 'mobile-release-pipelines', ns: 'namespace: delivery · replicas: 3/3',
+    desc: 'CI/CD pipelines shipping Android builds to Google Play Store and iOS builds to the App Store — signing, versioning, and store upload automated end to end.',
+    impact: '▲ deployment speed +40% · release day = normal day',
+    tags: ['GitHub Actions', 'Android', 'iOS', 'Fastlane'],
+  },
+  {
+    name: 'observability-stack', ns: 'namespace: o11y · replicas: 4/4',
+    desc: 'Prometheus + Grafana + CloudWatch monitoring and alerting across the platform. Dashboards people look at, alerts that mean something.',
+    impact: '▲ 99.9% uptime · incidents caught before users notice',
+    tags: ['Prometheus', 'Grafana', 'CloudWatch', 'Helm'],
+  },
+  {
+    name: 'automation-integrations', ns: 'namespace: backend · replicas: 3/3',
+    desc: 'WhatsApp API integration for automated reports and alerts, plus backend APIs in Node.js and Python wiring in Google Analytics, Microsoft Clarity, and more.',
+    impact: '▲ reports reach humans where they actually read them',
+    tags: ['Node.js', 'Python', 'WhatsApp API', 'REST'],
+  },
+];
+
+const RELEASES = [
+  {
+    ver: 'v3.0.0', date: 'Aug 2023 — present', badge: 'BREAKING', badgeClass: 'badge-breaking',
+    title: 'Senior Software Engineer / Technical Lead @ SoftSensor AI · New Delhi',
+    notes: [
+      'feat: led Cluster Autoscaler → Karpenter migration on EKS',
+      'perf: cut AWS infra cost $15,000 → $11,000/month (right-sizing + Karpenter + Terraform refactor)',
+      'feat: zero-downtime Kubernetes upgrades via FluxCD + Helm',
+      'feat: ECS infrastructure as Terraform — manual provisioning down 90%',
+      'perf: CI/CD with GitHub Actions — deployment speed +40%',
+    ],
+  },
+  {
+    ver: 'v2.0.0', date: 'Aug 2021 — Jul 2023', badge: 'FEAT', badgeClass: 'badge-feat',
+    title: 'Software Engineer @ SoftSensor AI · New Delhi',
+    notes: [
+      'feat: backend services & APIs for AI-driven applications (Node.js, Express)',
+      'feat: CI/CD pipelines for Android (Play Store) and iOS (App Store) releases',
+      'fix: cut bug rate with automated testing and monitoring',
+      'feat: automated test environments, laid CI/CD foundations',
+    ],
+  },
+  {
+    ver: 'v1.1.0', date: 'Apr 2021 — Jul 2021', badge: 'FEAT', badgeClass: 'badge-feat',
+    title: 'Backend Intern @ Decimal Technologies · New Delhi',
+    notes: [
+      'feat: APIs for loan incentive calculation used by financial institutions',
+      'feat: complex SQL business logic across relational tables',
+      'feat: introduced unit testing practices to the team',
+    ],
+  },
+  {
+    ver: 'v1.0.0', date: '2017 — 2021', badge: 'FEAT', badgeClass: 'badge-feat',
+    title: 'Initial release — B.Tech CSE, Inderprastha Engineering College (AKTU)',
+    notes: [
+      'feat: compiled successfully after 4 years of builds',
+      'fix: learned the difference between "works on my machine" and works',
+    ],
+  },
+];
+
+const CAREER_START = new Date('2021-04-01T09:00:00');
+const EMAIL = 'thakurgurav497@gmail.com';
+
+/* =================================================================
+   BOOT SEQUENCE
+   ================================================================= */
+const bootLines = [
+  ['checkout', 'Cloning portfolio@main into /visitors/you ...'],
+  ['checkout', 'remote: Enumerating objects: 1337, done.'],
+  ['build',    'Building image gaurav/portfolio:v4.0.0 ...'],
+  ['build',    'Step 7/7 : COPY skills/ /usr/share/brain/  ✓'],
+  ['test',     'Running test suite: personality, competence, humor ...'],
+  ['test',     '47 passed, 0 failed, 1 skipped (modesty.spec.js)'],
+  ['deploy',   'Rolling out to production ...'],
+  ['deploy',   'deployment "gaurav-thakur" successfully rolled out ✓'],
+];
+const stageNames = ['checkout', 'build', 'test', 'deploy'];
+
+function runBoot() {
+  const boot = document.getElementById('boot');
+  const log = document.getElementById('boot-log');
+  const stages = [...document.querySelectorAll('.stage')];
+  const links = [...document.querySelectorAll('.pipe-link')];
+  let i = 0;
+  let lastStage = -1;
+
+  const finish = () => {
+    stages.forEach(s => { s.classList.remove('running'); s.classList.add('passed'); });
+    links.forEach(l => l.classList.add('lit'));
+    setTimeout(() => boot.classList.add('done'), 350);
+  };
+  document.getElementById('boot-skip').onclick = finish;
+
+  const tick = () => {
+    if (i >= bootLines.length) { finish(); return; }
+    const [stageName, text] = bootLines[i];
+    const si = stageNames.indexOf(stageName);
+    if (si !== lastStage) {
+      if (lastStage >= 0) {
+        stages[lastStage].classList.replace('running', 'passed');
+        if (links[lastStage]) links[lastStage].classList.add('lit');
+      }
+      stages[si].classList.add('running');
+      lastStage = si;
+    }
+    const div = document.createElement('div');
+    div.innerHTML = `<span class="ok">[${stageName}]</span> ${text}`;
+    log.appendChild(div);
+    log.scrollTop = log.scrollHeight;
+    i++;
+    setTimeout(tick, 420);
+  };
+  setTimeout(tick, 400);
+}
+runBoot();
+
+/* =================================================================
+   UPTIME TICKER
+   ================================================================= */
+function fmtUptime() {
+  let s = Math.floor((Date.now() - CAREER_START.getTime()) / 1000);
+  const y = Math.floor(s / 31557600); s -= y * 31557600;
+  const d = Math.floor(s / 86400); s -= d * 86400;
+  const h = Math.floor(s / 3600); s -= h * 3600;
+  const m = Math.floor(s / 60); s -= m * 60;
+  return `${y}y ${d}d ${h}h ${m}m ${s}s`;
+}
+setInterval(() => { document.getElementById('uptime').textContent = fmtUptime(); }, 1000);
+
+/* =================================================================
+   TYPED SUBTITLE
+   ================================================================= */
+const phrases = [
+  'I keep production boring — that\'s the whole point.',
+  'Cut the AWS bill 27%. The finance team sends holiday cards now.',
+  'kubectl get sleep -n weekends → No resources found.',
+  'Terraform in. Whole ECS stack out. One tfvars file.',
+  'Zero-downtime upgrades via FluxCD — users never knew.',
+];
+(function typeLoop() {
+  const el = document.getElementById('typed');
+  let pi = 0, ci = 0, deleting = false;
+  function step() {
+    const p = phrases[pi];
+    el.textContent = p.slice(0, ci);
+    if (!deleting) {
+      ci++;
+      if (ci > p.length) { deleting = true; setTimeout(step, 2200); return; }
+      setTimeout(step, 38);
+    } else {
+      ci--;
+      if (ci === 0) { deleting = false; pi = (pi + 1) % phrases.length; }
+      setTimeout(step, 14);
+    }
+  }
+  step();
+})();
+
+/* =================================================================
+   SKILLS — service cards with live sparklines
+   ================================================================= */
+const sparks = [];
+function buildSkills() {
+  const grid = document.getElementById('svc-grid');
+  SKILLS.forEach(sk => {
+    const card = document.createElement('div');
+    card.className = 'svc';
+    card.innerHTML = `
+      <div class="svc-top">
+        <span class="svc-name">${sk.name}</span>
+        <span class="svc-status">● HEALTHY</span>
+      </div>
+      <div class="svc-meta">${sk.ver} · ${sk.years}y in prod</div>
+      <canvas></canvas>
+      <div class="svc-slo"><span>SLO</span><b>${sk.slo}%</b></div>`;
+    card.title = sk.desc;
+    grid.appendChild(card);
+    const cv = card.querySelector('canvas');
+    sparks.push(makeSpark(cv));
+  });
+}
+function makeSpark(canvas) {
+  const dpr = window.devicePixelRatio || 1;
+  const data = Array.from({ length: 50 }, () => 0.4 + Math.random() * 0.3);
+  return {
+    canvas, data, ctx: canvas.getContext('2d'), dpr,
+    step() {
+      this.data.shift();
+      const last = this.data[this.data.length - 1];
+      this.data.push(Math.min(0.95, Math.max(0.1, last + (Math.random() - 0.5) * 0.18)));
+      const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+      if (this.canvas.width !== w * dpr) { this.canvas.width = w * dpr; this.canvas.height = h * dpr; }
+      const ctx = this.ctx;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      ctx.beginPath();
+      this.data.forEach((v, i) => {
+        const x = (i / (this.data.length - 1)) * w;
+        const y = h - v * h;
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = document.body.classList.contains('chaos') ? '#ff5c57' : '#3dd68c';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
+      ctx.fillStyle = document.body.classList.contains('chaos') ? 'rgba(255,92,87,0.08)' : 'rgba(61,214,140,0.08)';
+      ctx.fill();
+    },
+  };
+}
+buildSkills();
+setInterval(() => sparks.forEach(s => s.step()), 600);
+
+/* =================================================================
+   PROJECTS
+   ================================================================= */
+(function buildProjects() {
+  const grid = document.getElementById('dep-grid');
+  PROJECTS.forEach(p => {
+    const card = document.createElement('div');
+    card.className = 'dep';
+    card.innerHTML = `
+      <div class="dep-name">${p.name}</div>
+      <div class="dep-ns">${p.ns}</div>
+      <div class="dep-desc">${p.desc}</div>
+      <div class="dep-impact">${p.impact}</div>
+      <div class="dep-tags">${p.tags.map(t => `<span class="tag">${t}</span>`).join('')}</div>
+      <div class="dep-replicas"><div class="pod"></div><div class="pod"></div><div class="pod"></div><div class="pod"></div></div>`;
+    grid.appendChild(card);
+  });
+})();
+
+/* =================================================================
+   CHANGELOG
+   ================================================================= */
+(function buildReleases() {
+  const list = document.getElementById('rel-list');
+  RELEASES.forEach(r => {
+    const el = document.createElement('div');
+    el.className = 'release';
+    el.innerHTML = `
+      <div class="rel-dot"></div>
+      <div class="rel-body">
+        <div class="rel-ver">${r.ver}<span class="date">${r.date}</span><span class="${r.badgeClass}">${r.badge}</span></div>
+        <div class="rel-title">${r.title}</div>
+        <ul class="rel-notes">${r.notes.map(n => `<li>${n}</li>`).join('')}</ul>
+      </div>`;
+    list.appendChild(el);
+  });
+})();
+
+/* =================================================================
+   CONTACT / PAGER
+   ================================================================= */
+document.querySelectorAll('.sev').forEach(btn => {
+  btn.onclick = () => {
+    location.href = `mailto:${EMAIL}?subject=${encodeURIComponent(btn.dataset.sub)}`;
+  };
+});
+
+/* =================================================================
+   TERMINAL
+   ================================================================= */
+const term = document.getElementById('terminal');
+const termOut = document.getElementById('term-out');
+const termIn = document.getElementById('term-in');
+const history = [];
+let histIdx = -1;
+
+function tline(text, cls = '') {
+  const div = document.createElement('div');
+  div.className = `line ${cls}`;
+  div.textContent = text;
+  termOut.appendChild(div);
+  termOut.scrollTop = termOut.scrollHeight;
+}
+function topen() { term.classList.add('open'); termIn.focus(); }
+function tclose() { term.classList.remove('open'); }
+document.getElementById('term-toggle').onclick = () => term.classList.contains('open') ? tclose() : topen();
+document.getElementById('term-close').onclick = tclose;
+document.addEventListener('keydown', e => {
+  if (e.key === '`' && document.activeElement !== termIn) { e.preventDefault(); topen(); }
+  if (e.key === 'Escape') tclose();
+});
+
+const COMMANDS = {
+  help() {
+    tline('available commands:', 'c-cyan');
+    tline('  whoami                    who is this guy');
+    tline('  kubectl get skills        list skills as pods');
+    tline('  kubectl describe <skill>  deep dive on a skill');
+    tline('  kubectl get projects      list deployments');
+    tline('  git log --career          release history');
+    tline('  terraform apply contact   provision a conversation');
+    tline('  chaos run                 ⚠ inject chaos (it self-heals)');
+    tline('  sudo hire-me              escalate privileges');
+    tline('  top | ping | uptime | clear | exit');
+  },
+  whoami() {
+    tline('Gaurav Thakur — Senior Software Engineer · DevOps & Cloud Infrastructure', 'c-green');
+    tline('New Delhi, India · SoftSensor AI (Technical Lead)');
+    tline('Specialties: AWS (EKS/ECS), Karpenter, Terraform, FluxCD GitOps, observability.');
+    tline('Track record: 27% AWS cost cut, 99.9% uptime, zero-downtime k8s upgrades.');
+    tline('Status: open to interesting problems. See: sudo hire-me', 'c-dim');
+  },
+  uptime() { tline(`career uptime: ${fmtUptime()} — zero unplanned career outages`, 'c-green'); },
+  clear() { termOut.innerHTML = ''; },
+  exit() { tclose(); },
+  ping() {
+    let n = 0;
+    const iv = setInterval(() => {
+      n++;
+      tline(`64 bytes from gaurav.local: icmp_seq=${n} ttl=64 time=0.0${Math.floor(Math.random() * 9) + 1} ms`);
+      if (n >= 4) { clearInterval(iv); tline('--- 0% packet loss. I always respond. ---', 'c-green'); }
+    }, 300);
+  },
+  top() {
+    tline('PID   COMMAND                 %CPU   %MEM', 'c-cyan');
+    tline('1     keeping-prod-alive      42.0   38.1');
+    tline('2     yaml-indentation        23.7   12.4');
+    tline('7     coffee-consumption      18.2    9.9');
+    tline('42    explaining-dns          11.1    7.7');
+    tline('1337  resisting-urge-to-ssh    4.9    2.0', 'c-dim');
+  },
+};
+
+function handleCommand(raw) {
+  const cmd = raw.trim();
+  if (!cmd) return;
+  tline(`gaurav@ops:~$ ${cmd}`, 'c-dim');
+  const lower = cmd.toLowerCase();
+
+  if (COMMANDS[lower]) return COMMANDS[lower]();
+
+  if (lower === 'kubectl get skills' || lower === 'kubectl get pods') {
+    tline('NAME                READY   STATUS    EXPERIENCE', 'c-cyan');
+    SKILLS.forEach(s => tline(`${s.name.padEnd(20)}1/1     Running   ${s.years}y`));
+    return;
+  }
+  if (lower.startsWith('kubectl describe')) {
+    const target = lower.replace('kubectl describe', '').replace('skill', '').trim();
+    const s = SKILLS.find(x => x.name.includes(target));
+    if (s) {
+      tline(`Name:         ${s.name}`, 'c-green');
+      tline(`Version:      ${s.ver}`);
+      tline(`Experience:   ${s.years} years in production`);
+      tline(`SLO:          ${s.slo}%`);
+      tline(`Notes:        ${s.desc}`);
+    } else tline(`Error from server (NotFound): skill "${target}" not found — but I learn fast`, 'c-red');
+    return;
+  }
+  if (lower === 'kubectl get projects' || lower === 'kubectl get deployments') {
+    tline('NAME                        READY   IMPACT', 'c-cyan');
+    PROJECTS.forEach(p => tline(`${p.name.padEnd(28)}4/4     ${p.impact.replace('▲ ', '')}`));
+    return;
+  }
+  if (lower.startsWith('git log')) {
+    RELEASES.forEach(r => tline(`${r.ver}  ${r.title}  (${r.date})`, 'c-amber'));
+    return;
+  }
+  if (lower === 'terraform apply contact' || lower === 'terraform apply') {
+    tline('Plan: 1 to add (conversation), 0 to change, 0 to destroy.', 'c-cyan');
+    tline('Apply complete! Resources: 1 added.', 'c-green');
+    tline('Outputs: scroll → contact section', 'c-dim');
+    setTimeout(() => document.getElementById('oncall').scrollIntoView({ behavior: 'smooth' }), 600);
+    return;
+  }
+  if (lower === 'terraform plan') {
+    tline('+ resource "job_offer" "gaurav" {', 'c-green');
+    tline('+   role     = "Senior DevOps Engineer"', 'c-green');
+    tline('+   remote   = true', 'c-green');
+    tline('+ }', 'c-green');
+    tline('Plan: 1 to add. Run `terraform apply contact` to proceed.', 'c-cyan');
+    return;
+  }
+  if (lower === 'sudo hire-me' || lower === 'hire-me' || lower === 'sudo hire me') {
+    tline('[sudo] password for recruiter: ********', 'c-dim');
+    tline('Privilege escalation successful. 🎉', 'c-green');
+    tline('You now have permission to hire Gaurav Thakur.', 'c-green');
+    tline(`Opening secure channel → ${EMAIL}`, 'c-cyan');
+    setTimeout(() => { location.href = `mailto:${EMAIL}?subject=${encodeURIComponent('[sudo] hire-me — privilege granted')}`; }, 1200);
+    return;
+  }
+  if (lower === 'chaos run' || lower === 'chaos') { runChaos(); return; }
+  if (lower === 'rm -rf /' || lower.startsWith('rm -rf')) {
+    tline('nice try. backups exist, immutability is on, and I read the runbook.', 'c-amber');
+    return;
+  }
+  if (lower === 'ls') { tline('skills/  projects/  career/  contact/  secrets/ (encrypted, obviously)'); return; }
+  tline(`command not found: ${cmd} — try 'help'`, 'c-red');
+}
+
+termIn.addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    history.push(termIn.value); histIdx = history.length;
+    handleCommand(termIn.value);
+    termIn.value = '';
+  } else if (e.key === 'ArrowUp') {
+    if (histIdx > 0) { histIdx--; termIn.value = history[histIdx]; }
+    e.preventDefault();
+  } else if (e.key === 'ArrowDown') {
+    if (histIdx < history.length - 1) { histIdx++; termIn.value = history[histIdx]; }
+    else { histIdx = history.length; termIn.value = ''; }
+    e.preventDefault();
+  }
+});
+
+tline('Welcome to mission control. Type `help` to get started.', 'c-green');
+tline('Tip: press ` (backtick) anywhere to toggle this terminal.', 'c-dim');
+
+/* =================================================================
+   CHAOS MODE — break everything, then self-heal
+   ================================================================= */
+let chaosActive = false;
+function runChaos() {
+  if (chaosActive) { tline('chaos experiment already running — one disaster at a time.', 'c-amber'); return; }
+  chaosActive = true;
+  topen();
+  tline('⚠ injecting chaos: killing pods, severing network, unplugging things...', 'c-red');
+  document.body.classList.add('chaos');
+  document.getElementById('status-text').textContent = 'SEV-1 · DEGRADED';
+  document.querySelectorAll('.svc-status').forEach(el => { el.textContent = '● DEGRADED'; el.style.color = '#ff5c57'; el.style.borderColor = 'rgba(255,92,87,0.4)'; });
+
+  const events = [
+    [1000, () => tline('[alert] pod kubernetes-7f9c crashed (exit 137)', 'c-red')],
+    [2000, () => tline('[alert] latency p99 spiked to 4200ms', 'c-red')],
+    [3200, () => tline('[autoheal] rescheduling pods to healthy nodes...', 'c-amber')],
+    [4400, () => tline('[autoheal] circuit breaker closed, traffic restored', 'c-amber')],
+    [5600, () => tline('[autoheal] all probes passing. self-healed in 5.6s ✓', 'c-green')],
+    [6200, () => {
+      document.body.classList.remove('chaos');
+      document.getElementById('status-text').textContent = 'ALL SYSTEMS OPERATIONAL';
+      document.querySelectorAll('.svc-status').forEach(el => { el.textContent = '● HEALTHY'; el.style.color = ''; el.style.borderColor = ''; });
+      const ic = document.getElementById('incident-count');
+      ic.textContent = parseInt(ic.textContent, 10) + 1;
+      tline('incident resolved. postmortem: blameless. resilience: proven.', 'c-green');
+      chaosActive = false;
+    }],
+  ];
+  events.forEach(([t, fn]) => setTimeout(fn, t));
+}
+
+/* konami-lite: typing "chaos" anywhere on the page also triggers it */
+let buf = '';
+document.addEventListener('keypress', e => {
+  if (document.activeElement === termIn) return;
+  buf = (buf + e.key).slice(-5);
+  if (buf === 'chaos') runChaos();
+});
+</script>
+</body>
+</html>
